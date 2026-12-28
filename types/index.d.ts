@@ -32,12 +32,18 @@ export type Scan = {
   isPartial: boolean
 }
 
-export type OpenFile = {
-  repo: string
-  path: string
+export type Diff = {
   /** Hunks alone, ready to draw; empty when `note` says why. */
   diff: string
   note?: string
+}
+
+/** One file open in a tab of its own. */
+export type FileTab = Diff & {
+  repoName: string
+  repoPath: string
+  baseLabel: string
+  file: FileChange
 }
 
 export type View = {
@@ -54,7 +60,8 @@ declare module 'claude-code' {
     'workspace-diff': {
       scan: Shaped<Scan | null>
       view: Shaped<View>
-      open: Shaped<OpenFile | null>
+      /** By the id of the tab's pane. */
+      tabs: StateFamily<FileTab | null>
       busy: Shaped<boolean>
     }
   }

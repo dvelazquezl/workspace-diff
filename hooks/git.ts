@@ -1,12 +1,12 @@
 import type { EngineInterface } from 'claude-code'
 
-import type { Base, FileChange, OpenFile, Repo, Scan } from '../types'
+import type { Base, Diff, FileChange, Repo, Scan } from '../types'
 import { clean, parseChanges, parseUntracked, takeHunks } from './parse'
 
 const MAX_DEPTH = 4
 const MAX_FOLDERS = 3000
 const AT_ONCE = 8
-const MAX_DIFF = 60_000
+const MAX_DIFF = 90_000
 
 const SKIPPED = new Set([
   'node_modules',
@@ -224,8 +224,7 @@ export async function readDiff(
   $: EngineInterface,
   repo: Repo,
   file: FileChange,
-): Promise<OpenFile> {
-  const at = { repo: repo.name, path: file.path }
+): Promise<Diff> {
   try {
     const out =
       file.status === '?'
@@ -246,12 +245,11 @@ export async function readDiff(
           ])
     const { diff, isCut } = takeHunks(out, MAX_DIFF)
     if (isCut) {
-      return { ...at, diff, note: 'Long diff: only the first part is shown.' }
+      return { diff, note: 'Long diff: only the first part is shown.' }
     }
-    if (diff !== '') return { ...at, diff }
+    if (diff !== '') return { diff }
 
     return {
-      ...at,
       diff,
       note: /^(Binary files|GIT binary patch)/m.test(out)
         ? 'Binary file.'
@@ -261,7 +259,6 @@ export async function readDiff(
     }
   } catch (error) {
     return {
-      ...at,
       diff: '',
       note: clean(error instanceof Error ? error.message : String(error)),
     }

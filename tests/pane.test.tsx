@@ -1,5 +1,7 @@
 import { expect, mock, test } from 'claude-code/testing'
 
+import type { UiPane } from 'claude-code'
+
 import { parseChanges, parseUntracked, shorten, takeHunks } from '../hooks/parse'
 
 const PANE = {
@@ -52,10 +54,26 @@ test('a cut hunk is recounted, and control characters are dropped', () => {
   expect(shorten('packages/server/src/index.ts', 16)).toBe('…/src/index.ts')
 })
 
-test('the pane lists two repositories and opens a diff', async ($, on) => {
+test('the pane lists two repositories and opens a file in its own tab', async ($, on) => {
   mock.clock(on)
   on('command.register', () => ({ value: { command: 'workspace-diff' } }))
-  on('ui.open', () => ({ value: { isPlaced: true } }))
+  let panes: UiPane[] = []
+  on('ui.open', (_, e) => {
+    const pane = { id: e.id, title: e.title ?? e.id }
+    const others = panes.filter(one => one.id !== e.id)
+    panes = [
+      ...others.map(one => ({ ...one, isShown: false })),
+      { ...pane, isShown: true, isFocused: false, isPlaced: true },
+    ]
+
+    return { value: { isPlaced: true } }
+  })
+  on('ui.close', (_, e) => {
+    panes = panes.filter(one => one.id !== e.id)
+
+    return { value: undefined }
+  })
+  on('ui.panes', () => ({ value: panes }))
   on('session.start', (_, e) => ({ cwd: e.cwd }))
   on('session.cwd', () => ({ value: '/work' }))
   on('fs.list', (_, e) => ({
@@ -64,11 +82,12 @@ test('the pane lists two repositories and opens a diff', async ($, on) => {
         ? [dir('api'), dir('web'), dir('node_modules')]
         : [dir('.git'), dir('src')],
   }))
+  let isClean = false
   on('process.run', (_, e) => {
     const isWeb = e.init?.cwd === '/work/web'
     const args = e.argv.join(' ')
     const stdout = args.includes('--raw')
-      ? isWeb
+      ? isWeb || isClean
         ? ''
         : ':100644 100644 a b M\0src/a.ts\0' + '1\t0\tsrc/a.ts\0'
       : args.includes(' diff ')
@@ -105,9 +124,32 @@ test('the pane lists two repositories and opens a diff', async ($, on) => {
     expect(await ui.find({ type: 'Text', text: /No changes: web/ })).toBeDefined()
 
     await ui.press({ key: 'file:api:src/a.ts' })
-    expect(await ui.find({ type: 'Code' })).toBeDefined()
-    await ui.press({ key: 'file:api:src/a.ts' })
     expect(await ui.find({ type: 'Code' })).toBeUndefined()
+    expect(panes.map(one => one.title)).toEqual(['Workspace changes', 'a.ts'])
+
+    // Pressed again it is the same tab, brought to the front.
+    const id = panes[1]?.id ?? ''
+    panes = panes.map(one => ({ ...one, isShown: one.id !== id }))
+    await ui.press({ key: 'file:api:src/a.ts' })
+    expect(panes.map(one => one.isShown)).toEqual([false, true])
+
+    const tab = await $.ui.mount({ ...PANE, requestId: id, surface })
+    expect(await tab.find({ type: 'Code' })).toBeDefined()
+    expect(
+      await tab.find({ type: 'Text', text: /api · modified · compared with HEAD/ }),
+    ).toBeDefined()
+
+    // Once the change is gone the open tab says so.
+    isClean = true
+    await ui.press({ key: 'refresh' })
+    expect(await tab.find({ type: 'Code' })).toBeUndefined()
+    expect(await tab.find({ type: 'Text', text: /no changes any more/ })).toBeDefined()
+    isClean = false
+    await ui.press({ key: 'refresh' })
+    expect(await tab.find({ type: 'Code' })).toBeDefined()
+
+    await tab.unmount()
+    panes = panes.filter(one => one.id !== id)
 
     await ui.press({ key: 'repo:api' })
     expect(await ui.find({ key: 'file:api:src/a.ts' })).toBeUndefined()

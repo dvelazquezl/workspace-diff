@@ -25,7 +25,8 @@ marketplace with `dvelazquezl/workspace-diff`, then Add plugin.
 - `/workspace-diff` opens the pane on the folder the session runs in.
 - `/workspace-diff ../other` (or an absolute path, or `~/code`) looks in another folder.
 
-Press a repository to fold it and a file to read its diff in place. **Show**
+Press a repository to fold it, and a file to open its diff in a tab of its own.
+Several files can be open at once, and an open diff follows later changes. **Show**
 switches between uncommitted changes (staged, unstaged and new files) and the
 whole branch, compared with where it left `origin`'s default branch. The pane
 refreshes itself after Claude edits files or runs commands; press **Refresh**
