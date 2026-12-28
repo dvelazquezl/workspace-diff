@@ -1,0 +1,5 @@
+{
+  "name": "workspace-diff",
+  "owner": { "name": "dvelazquezl" },
+  "plugins": [{ "name": "workspace-diff", "source": "./" }]
+}

@@ -1,0 +1,8 @@
+{
+  "name": "workspace-diff",
+  "version": "0.1.0",
+  "description": "A pane that shows the git changes of every repository in a workspace folder",
+  "author": { "name": "dvelazquezl" },
+  "license": "MIT",
+  "types": "./types/index.d.ts"
+}
