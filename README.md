@@ -37,7 +37,9 @@ list on the right. **Previous** and **Next** step through the files, and
 **Close file** gives the list the whole pane again. In a narrow pane the diff
 takes the list's place. An open diff follows later changes. **Show**
 switches between uncommitted changes (staged, unstaged and new files) and the
-whole branch, compared with where it left `origin`'s default branch. The pane
+whole branch, compared with where it left `origin`'s default branch. Under each
+repository is its branch and what it is compared with, such as
+`my-feature → origin/main`. The pane
 refreshes itself after Claude edits files or runs commands; press **Refresh**
 after changes you make yourself.
 

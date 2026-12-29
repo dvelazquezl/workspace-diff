@@ -3,6 +3,11 @@ import type { EngineInterface } from 'claude-code'
 import type { Base, Diff, FileChange, Repo, Scan } from '../types'
 import { clean, parseChanges, parseUntracked, takeHunks } from './parse'
 
+/** What a repository is compared with, where that is no branch. */
+export const LAST_COMMIT = 'last commit'
+export const NO_TARGET = 'no target branch'
+export const NO_COMMITS = 'no commits yet'
+
 const MAX_DEPTH = 4
 const MAX_FOLDERS = 3000
 const AT_ONCE = 8
@@ -137,7 +142,7 @@ async function findBase(
       stdin: '',
     })
 
-    return { rev: rev.trim(), label: 'no commits yet' }
+    return { rev: rev.trim(), label: NO_COMMITS }
   }
   if (base === 'branch') {
     const remote = await tryGit($, path, [
@@ -158,7 +163,7 @@ async function findBase(
     }
   }
 
-  return { rev: head, label: 'HEAD' }
+  return { rev: head, label: base === 'branch' ? NO_TARGET : LAST_COMMIT }
 }
 
 async function readRepo(

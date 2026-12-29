@@ -2,7 +2,13 @@ import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register, RenderSurface } from 'claude-code'
 
 import type { Base, FileChange, OpenFile, Repo, Scan, View } from '../types'
-import { readDiff, scanWorkspace } from './git'
+import {
+  LAST_COMMIT,
+  NO_COMMITS,
+  NO_TARGET,
+  readDiff,
+  scanWorkspace,
+} from './git'
 import { clean, shorten, splitHunks, splitPath } from './parse'
 
 const PANE = 'workspace-diff'
@@ -29,7 +35,7 @@ const view = atom(
   { shape: 'view-1' },
 )
 const open = atom({ plugin: 'workspace-diff', key: 'open' } as const, null, {
-  shape: 'open-2',
+  shape: 'open-3',
 })
 const busy = atom({ plugin: 'workspace-diff', key: 'busy' } as const, false, {
   shape: 'busy-1',
@@ -63,6 +69,20 @@ function tint(surface: RenderSurface): { backgroundColor?: string } {
 
 function repoLabel(root: string, name: string): string {
   return clean(name === '.' ? (root.split('/').pop() ?? '.') : name)
+}
+
+/** A branch and its target, as a pull request shows them. */
+function comparison(branch: string, target: string): string {
+  switch (target) {
+    case LAST_COMMIT:
+      return `${branch} · compared with its last commit`
+    case NO_TARGET:
+      return `${branch} · no target branch found, compared with its last commit`
+    case NO_COMMITS:
+      return `${branch} · no commits yet`
+    default:
+      return `${branch} → ${target}`
+  }
 }
 
 function sum(files: readonly FileChange[], key: 'added' | 'removed'): number {
@@ -117,6 +137,7 @@ async function scanOnce($: EngineInterface): Promise<void> {
     : {
         ...shown,
         file: { path: shown.file.path, status: '' },
+        branch: repo.branch,
         baseLabel: repo.baseLabel,
         diff: '',
         note: 'This file has no changes any more.',
@@ -199,6 +220,7 @@ async function loadFile(
   return {
     repoName: repo.name,
     repoPath: repo.path,
+    branch: repo.branch,
     baseLabel: repo.baseLabel,
     file,
     ...(await readDiff($, repo, file)),
@@ -484,8 +506,7 @@ export const register: Register = on => {
           {repo.error === undefined ? (
             <Box paddingLeft={2}>
               <Text dimColor wrap="truncate-end">
-                {repo.branch}
-                {look.base === 'branch' && ` compared with ${repo.baseLabel}`}
+                {comparison(repo.branch, repo.baseLabel)}
               </Text>
             </Box>
           ) : (
@@ -598,7 +619,7 @@ export const register: Register = on => {
               repoLabel(now.repoPath, now.repoName),
               STATUS_NAME[file.status],
               file.from === undefined ? undefined : `from ${clean(file.from)}`,
-              `compared with ${now.baseLabel}`,
+              comparison(now.branch, now.baseLabel),
             ]
               .filter(Boolean)
               .join(' · ')}

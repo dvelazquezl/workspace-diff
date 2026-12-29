@@ -205,7 +205,7 @@ test('the pane lists two repositories and opens a file beside the list', async (
     expect(
       await ui.find({
         type: 'Text',
-        text: /api · modified · compared with HEAD/,
+        text: /api · modified · main · compared with its last commit/,
       }),
     ).toBeDefined()
     expect(await ui.find({ key: 'previous' })).toBeUndefined()
@@ -242,9 +242,7 @@ test('the pane lists two repositories and opens a file beside the list', async (
     expect(await ui.find({ key: 'file:api:src/a.ts' })).toBeUndefined()
     await ui.press({ key: 'repo:api' })
     await ui.select({ key: 'base', value: 'branch' })
-    expect(
-      await ui.find({ type: 'Text', text: /compared with main/ }),
-    ).toBeDefined()
+    expect(await ui.find({ type: 'Text', text: /^main → main$/ })).toBeDefined()
     await ui.select({ key: 'base', value: 'head' })
     await ui.unmount()
   }

@@ -19,7 +19,7 @@ export type Repo = {
   branch: string
   /** The commit or tree the files are compared with. */
   baseRev: string
-  /** What `baseRev` is, for the person: `HEAD`, `origin/main`. */
+  /** What `baseRev` is: a branch such as `origin/main`, or words where it is none. */
   baseLabel: string
   files: FileChange[]
   error?: string
@@ -42,6 +42,7 @@ export type Diff = {
 export type OpenFile = Diff & {
   repoName: string
   repoPath: string
+  branch: string
   baseLabel: string
   file: FileChange
 }
