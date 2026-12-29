@@ -26,8 +26,11 @@ marketplace with `dvelazquezl/workspace-diff`, then Add plugin.
 
 In a folder that holds two or more repositories, a bar above the prompt lists
 the ones with changes and how many lines each adds and removes. Press
-**Changes** for the whole list, or a repository to go straight to it. The bar
-does not show in a home folder until you run the command.
+**Changes** for the whole list, or a repository to go straight to it.
+
+The bar appears by itself shortly after a session starts, once the folder has
+been searched. The one exception is a session started directly in your home
+folder (`~`), which is not searched until you run `/workspace-diff`.
 
 ![The bar above the prompt, listing three repositories with their added and removed line counts](docs/bar.png)
 
@@ -49,7 +52,17 @@ after changes you make yourself.
 
 ## What it reads
 
-It searches four folder levels deep, skipping hidden folders and ones such as
-`node_modules`, `vendor` and `dist`. It does not look for more repositories
-inside one it has found, apart from the workspace folder itself. It only reads:
-it never stages, commits, fetches or changes a file. `git` must be installed.
+**Finding repositories.** It searches four folder levels deep. To stay fast it
+does not look inside hidden folders (names starting with `.`) or folders named
+`node_modules`, `bower_components`, `vendor`, `dist`, `build`, `out`, `target`,
+`venv`, `__pycache__` or `Pods`. This is a fixed list, not your `.gitignore`, so
+a repository kept inside a folder with one of those names is not found. Nor does
+it look for more repositories inside one it has found, apart from the workspace
+folder itself.
+
+**Listing changes.** Inside each repository git decides, so your `.gitignore`
+files apply: new files they ignore are left out. Files git already tracks always
+show, as in `git status`, whatever folder they are in.
+
+It only reads: it never stages, commits, fetches or changes a file. `git` must
+be installed.
