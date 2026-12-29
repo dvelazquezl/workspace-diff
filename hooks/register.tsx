@@ -12,7 +12,7 @@ import {
 import { clean, shorten, splitHunks, splitPath } from './parse'
 
 const PANE = 'workspace-diff'
-const TITLE = 'Workspace changes'
+const TITLE = 'Workspace Diff'
 const PAGE = 100
 const SETTLE_MS = 800
 /** The same with no pane open, when only the bar's counts are at stake. */
@@ -578,10 +578,12 @@ export const register: Register = on => {
               {isSplit ? 'Close file' : 'All files'}
             </Button>
           </Box>
+          {/* Outside a terminal each block of code is framed already. */}
           <Box
             flexDirection="column"
-            borderStyle="round"
-            borderColor="promptBorder"
+            {...(e.surface === 'terminal'
+              ? { borderStyle: 'round', borderColor: 'promptBorder' }
+              : {})}
           >
             <Box justifyContent="space-between" gap={1} paddingX={1} {...bar}>
               <Text>
@@ -597,7 +599,7 @@ export const register: Register = on => {
                 {hunk.skipped > 0 && (
                   <Box paddingX={1} {...bar}>
                     <Text dimColor size="footnote" wrap="truncate-end">
-                      {`⋯ ${plural(hunk.skipped, 'unchanged line')}${hunk.title === '' ? '' : `  ${hunk.title}`}`}
+                      {`⋯ ${plural(hunk.skipped, 'unchanged line')}`}
                     </Text>
                   </Box>
                 )}

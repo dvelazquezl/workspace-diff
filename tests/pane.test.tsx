@@ -15,7 +15,7 @@ const PANE = {
   component: 'Pane',
   requestId: 'workspace-diff',
   props: {
-    title: 'Workspace changes',
+    title: 'Workspace Diff',
     isFocused: false,
     bodyColumns: 100,
     placement: 'dock',
@@ -76,8 +76,8 @@ test('hunks are split with the unchanged lines between them', () => {
   const one = '@@ -4,2 +4,3 @@ setup()\n a\n+b\n c'
   const two = '@@ -20,1 +20,0 @@\n-x'
   expect(splitHunks(`${one}\n${two}`, 9)).toEqual([
-    { source: one, skipped: 3, title: 'setup()' },
-    { source: two, skipped: 14, title: '' },
+    { source: one, skipped: 3 },
+    { source: two, skipped: 14 },
   ])
   expect(splitHunks(`${one}\n${two}`, 1)).toHaveLength(1)
   expect(splitHunks('', 9)).toEqual([])

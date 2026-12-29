@@ -143,8 +143,6 @@ export type Hunk = {
   source: string
   /** Unchanged lines between the hunk before, or the file's start, and it. */
   skipped: number
-  /** The function or section git names in the header, or nothing. */
-  title: string
 }
 
 /** Takes what `takeHunks` answers apart; past `max`, the last holds the rest. */
@@ -157,14 +155,13 @@ export function splitHunks(diff: string, max: number): Hunk[] {
       last.source += '\n' + source
       continue
     }
-    const head = /^@@ -\d+,\d+ \+(\d+),(\d+) @@(.*)/.exec(source)
+    const head = /^@@ -\d+,\d+ \+(\d+),(\d+) @@/.exec(source)
     const count = Number(head?.[2] ?? 0)
     // A hunk that only removes names the line before it.
     const start = Number(head?.[1] ?? 0) + (count === 0 ? 1 : 0)
     hunks.push({
       source,
       skipped: Math.max(0, start - end),
-      title: (head?.[3] ?? '').trim(),
     })
     end = start + count
   }
