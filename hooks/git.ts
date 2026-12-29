@@ -6,7 +6,7 @@ import { clean, parseChanges, parseUntracked, takeHunks } from './parse'
 const MAX_DEPTH = 4
 const MAX_FOLDERS = 3000
 const AT_ONCE = 8
-const MAX_DIFF = 90_000
+const MAX_DIFF = 70_000
 
 const SKIPPED = new Set([
   'node_modules',

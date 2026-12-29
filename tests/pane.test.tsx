@@ -17,7 +17,7 @@ const PANE = {
   props: {
     title: 'Workspace changes',
     isFocused: false,
-    bodyColumns: 60,
+    bodyColumns: 100,
     placement: 'dock',
     scroll: { offset: 0, bodyRows: 40 },
     view: {},
@@ -98,7 +98,7 @@ const BAND = {
   },
 } as const
 
-test('the pane lists two repositories and opens a file in its own tab', async ($, on) => {
+test('the pane lists two repositories and opens a file beside the list', async ($, on) => {
   const clock = mock.clock(on)
   mock.env(on, { HOME: '/home/me' })
   on('session.surfaces', () => ({ value: ['desktop'] }))
@@ -119,6 +119,7 @@ test('the pane lists two repositories and opens a file in its own tab', async ($
 
     return { value: undefined }
   })
+  on('ui.scroll', () => ({}))
   on('ui.panes', () => ({ value: panes }))
   on('session.start', (_, e) => ({ cwd: e.cwd }))
   on('session.cwd', () => ({ value: '/work' }))
@@ -139,7 +140,9 @@ test('the pane lists two repositories and opens a file in its own tab', async ($
       : args.includes(' diff ')
         ? HUNK
         : args.includes('ls-files')
-          ? ''
+          ? isWeb || isClean
+            ? ''
+            : 'src/b.ts\0'
           : args.includes('symbolic-ref')
             ? 'main\n'
             : 'abc\n'
@@ -183,44 +186,57 @@ test('the pane lists two repositories and opens a file in its own tab', async ($
   for (const surface of ['terminal', 'desktop', 'vscode', 'mobile'] as const) {
     const ui = await $.ui.mount({ ...PANE, surface })
     expect(
-      await ui.find({ type: 'Text', text: /1 file in 1 of 2/ }),
+      await ui.find({ type: 'Text', text: /2 files in 1 of 2/ }),
     ).toBeDefined()
     expect(
       await ui.find({ type: 'Text', text: /No changes: web/ }),
     ).toBeDefined()
 
-    await ui.press({ key: 'file:api:src/a.ts' })
-    expect(await ui.find({ type: 'Code' })).toBeUndefined()
-    expect(panes.map(one => one.title)).toEqual(['Workspace changes', 'a.ts'])
+    // The name comes first, its folder beside it.
+    expect((await ui.find({ key: 'file:api:src/a.ts' }))?.text).toBe(
+      'M a.ts  src',
+    )
 
-    // Pressed again it is the same tab, brought to the front.
-    const id = panes[1]?.id ?? ''
-    panes = panes.map(one => ({ ...one, isShown: one.id !== id }))
+    // The diff opens in the same pane, and the list stays beside it.
     await ui.press({ key: 'file:api:src/a.ts' })
-    expect(panes.map(one => one.isShown)).toEqual([false, true])
-
-    const tab = await $.ui.mount({ ...PANE, requestId: id, surface })
-    expect(await tab.find({ type: 'Code' })).toBeDefined()
+    expect(panes).toHaveLength(1)
+    expect(await ui.find({ type: 'Code' })).toBeDefined()
+    expect(await ui.find({ key: 'file:api:src/a.ts' })).toBeDefined()
     expect(
-      await tab.find({
+      await ui.find({
         type: 'Text',
         text: /api · modified · compared with HEAD/,
       }),
     ).toBeDefined()
+    expect(await ui.find({ key: 'previous' })).toBeUndefined()
+    await ui.press({ key: 'next' })
+    expect(
+      await ui.find({ type: 'Text', text: /api · new file/ }),
+    ).toBeDefined()
+    await ui.press({ key: 'previous' })
+    expect(
+      await ui.find({ type: 'Text', text: /api · modified/ }),
+    ).toBeDefined()
 
-    // Once the change is gone the open tab says so.
+    // Too narrow for both, the diff takes the list's place.
+    await ui.redraw({ ...PANE.props, bodyColumns: 40 })
+    expect(await ui.find({ type: 'Code' })).toBeDefined()
+    expect(await ui.find({ key: 'file:api:src/a.ts' })).toBeUndefined()
+    await ui.redraw({ ...PANE.props })
+
+    // Once the change is gone the open file says so.
     isClean = true
     await ui.press({ key: 'refresh' })
-    expect(await tab.find({ type: 'Code' })).toBeUndefined()
+    expect(await ui.find({ type: 'Code' })).toBeUndefined()
     expect(
-      await tab.find({ type: 'Text', text: /no changes any more/ }),
+      await ui.find({ type: 'Text', text: /no changes any more/ }),
     ).toBeDefined()
     isClean = false
     await ui.press({ key: 'refresh' })
-    expect(await tab.find({ type: 'Code' })).toBeDefined()
+    expect(await ui.find({ type: 'Code' })).toBeDefined()
 
-    await tab.unmount()
-    panes = panes.filter(one => one.id !== id)
+    await ui.press({ key: 'close' })
+    expect(await ui.find({ type: 'Code' })).toBeUndefined()
 
     await ui.press({ key: 'repo:api' })
     expect(await ui.find({ key: 'file:api:src/a.ts' })).toBeUndefined()

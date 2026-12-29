@@ -1,12 +1,11 @@
-import { atom, memberOf, read, update } from 'claude-code'
+import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register, RenderSurface } from 'claude-code'
 
-import type { Base, FileChange, FileTab, Repo, Scan, View } from '../types'
+import type { Base, FileChange, OpenFile, Repo, Scan, View } from '../types'
 import { readDiff, scanWorkspace } from './git'
 import { clean, shorten, splitHunks, splitPath } from './parse'
 
 const PANE = 'workspace-diff'
-const TAB = 'workspace-diff-file-'
 const TITLE = 'Workspace changes'
 const PAGE = 100
 const SETTLE_MS = 800
@@ -14,6 +13,10 @@ const SETTLE_MS = 800
 const IDLE_SETTLE_MS = 3000
 const MAX_HUNKS = 100
 const MAX_CHIPS = 6
+/** Cells across, below which a diff takes the list's place. */
+const MIN_SPLIT = 56
+/** Cells asked of a terminal's dock; other surfaces have a width of their own. */
+const COLUMNS = 140
 
 const FIRST_VIEW: View = { root: '', base: 'head', collapsed: [], limits: {} }
 
@@ -25,7 +28,9 @@ const view = atom(
   FIRST_VIEW,
   { shape: 'view-1' },
 )
-const tabs = atom({ plugin: 'workspace-diff', key: 'tabs' } as const, null)
+const open = atom({ plugin: 'workspace-diff', key: 'open' } as const, null, {
+  shape: 'open-2',
+})
 const busy = atom({ plugin: 'workspace-diff', key: 'busy' } as const, false, {
   shape: 'busy-1',
 })
@@ -49,20 +54,6 @@ const STATUS_NAME: Record<string, string> = {
   R: 'renamed',
   T: 'type changed',
   U: 'conflict',
-}
-
-/** The id of a file's pane: letters and digits alone, the same every time. */
-function tabId(repo: Repo, file: FileChange): string {
-  const text = `${repo.path}\0${file.path}`
-  let a = 0x811c9dc5
-  let b = 0x9e3779b9
-  for (let i = 0; i < text.length; i++) {
-    const code = text.charCodeAt(i)
-    a = Math.imul(a ^ code, 0x01000193)
-    b = Math.imul(b ^ code, 0x5bd1e995) ^ (b >>> 13)
-  }
-
-  return TAB + (a >>> 0).toString(16) + (b >>> 0).toString(16).padStart(8, '0')
 }
 
 /** A faint bar that suits light and dark; a terminal takes no alpha. */
@@ -116,27 +107,22 @@ async function scanOnce($: EngineInterface): Promise<void> {
   const found = await scanWorkspace($, root, asked.base, known)
   await update($, scan, () => found)
 
-  const panes = await $.ui.panes()
-  for (const { id } of panes.filter(pane => pane.id.startsWith(TAB))) {
-    const tab = await read($, memberOf(tabs, { requestId: id }))
-    const repo = found.repos.find(one => one.path === tab?.repoPath)
-    // A repository of another folder, or one git just failed on: left as is.
-    if (!tab || !repo || repo.error !== undefined) continue
-    const file = repo.files.find(one => one.path === tab.file.path)
-    const fresh = file
-      ? await loadTab($, repo, file)
-      : {
-          ...tab,
-          file: { path: tab.file.path, status: '' },
-          baseLabel: repo.baseLabel,
-          diff: '',
-          note: 'This file has no changes any more.',
-        }
-    // Closed meanwhile, it stays closed.
-    await update($, memberOf(tabs, { requestId: id }), now =>
-      now ? fresh : now,
-    )
-  }
+  const shown = await read($, open)
+  const repo = found.repos.find(one => one.path === shown?.repoPath)
+  // One git just failed on is left as it is.
+  if (!shown || !repo || repo.error !== undefined) return
+  const file = repo.files.find(one => one.path === shown.file.path)
+  const fresh = file
+    ? await loadFile($, repo, file)
+    : {
+        ...shown,
+        file: { path: shown.file.path, status: '' },
+        baseLabel: repo.baseLabel,
+        diff: '',
+        note: 'This file has no changes any more.',
+      }
+  // The person may have opened another meanwhile: theirs stays.
+  await update($, open, now => (now && isSame(now, shown) ? fresh : now))
 }
 
 /**
@@ -190,7 +176,7 @@ async function refreshSoon(
   if (isWaiting) return
   isWaiting = true
   const panes = await $.ui.panes().catch(() => [])
-  const isOpen = panes.some(pane => pane.id === PANE || pane.id.startsWith(TAB))
+  const isOpen = panes.some(pane => pane.id === PANE)
   if (!isOpen && !hasBar(await read($, scan))) {
     isWaiting = false
     return
@@ -201,11 +187,15 @@ async function refreshSoon(
   })
 }
 
-async function loadTab(
+function isSame(one: OpenFile, other: OpenFile): boolean {
+  return one.repoPath === other.repoPath && one.file.path === other.file.path
+}
+
+async function loadFile(
   $: EngineInterface,
   repo: Repo,
   file: FileChange,
-): Promise<FileTab> {
+): Promise<OpenFile> {
   return {
     repoName: repo.name,
     repoPath: repo.path,
@@ -232,24 +222,33 @@ async function openList($: EngineInterface, only?: string): Promise<void> {
     ...now,
     collapsed: only === undefined ? [] : names.filter(name => name !== only),
   }))
+  if (only !== undefined) {
+    await update($, open, now => (now?.repoName === only ? now : null))
+  }
   await closeHidden($, PANE)
-  await $.ui.open({ id: PANE, title: TITLE, focus: true })
+  await $.ui.open({ id: PANE, title: TITLE, focus: true, columns: COLUMNS })
   void refresh($).catch(() => undefined)
 }
 
-/** Opens a file in a tab of its own, or brings its tab to the front. */
+let opening = 0
+
+/** Shows a file beside the list, from its top. */
 async function openFile(
   $: EngineInterface,
   repo: Repo,
   file: FileChange,
 ): Promise<void> {
-  const id = tabId(repo, file)
-  const tab = await loadTab($, repo, file)
-  const title = clean(file.path.split('/').pop() ?? file.path)
-  // First, since closing a tab drops what it held.
-  await closeHidden($, id)
-  await update($, memberOf(tabs, { requestId: id }), () => tab)
-  await $.ui.open({ id, title, focus: true })
+  const mine = ++opening
+  const loaded = await loadFile($, repo, file)
+  // A press on another file while this one loaded wins.
+  if (mine !== opening) return
+  await update($, open, () => loaded)
+  await $.ui.scroll({ to: 'start', in: PANE }).catch(() => undefined)
+}
+
+async function closeFile($: EngineInterface): Promise<void> {
+  opening++
+  await update($, open, () => null)
 }
 
 export const register: Register = on => {
@@ -280,6 +279,7 @@ export const register: Register = on => {
       e.args.trim() === '' ? before.root : await resolveRoot($, e.args)
     if (root !== before.root) {
       await update($, scan, () => null)
+      await closeFile($)
       await update($, view, now => ({
         ...now,
         root,
@@ -287,7 +287,7 @@ export const register: Register = on => {
         limits: {},
       }))
     }
-    await $.ui.open({ id: PANE, title: TITLE })
+    await $.ui.open({ id: PANE, title: TITLE, columns: COLUMNS })
     try {
       await refresh($)
     } catch (error) {
@@ -317,81 +317,6 @@ export const register: Register = on => {
     void refreshSoon($, 'search')
 
     return next(e)
-  })
-
-  on('ui.close', async ($, e, next) => {
-    const closed = await next(e)
-    if (e.id.startsWith(TAB)) {
-      const isOpen = (await $.ui.panes()).some(pane => pane.id === e.id)
-      if (!isOpen)
-        await update($, memberOf(tabs, { requestId: e.id }), () => null)
-    }
-
-    return closed
-  })
-
-  on('ui.render', { component: 'Pane' }, async ($, e, next) => {
-    if (!e.requestId.startsWith(TAB)) return next(e)
-    const { Box, Text, Code } = $.ui.resolve(e)
-    const tab = await read($, memberOf(tabs, e))
-    if (!tab) return <Text dimColor>Open this file again from the list.</Text>
-    const { file } = tab
-    const { folder, name } = splitPath(clean(file.path))
-    const bar = tint(e.surface)
-
-    return (
-      <Box flexDirection="column" gap={1}>
-        <Box
-          flexDirection="column"
-          borderStyle="round"
-          borderColor="promptBorder"
-        >
-          <Box justifyContent="space-between" gap={1} paddingX={1} {...bar}>
-            <Text>
-              <Text dimColor>{folder}</Text>
-              <Text weight="bold">{name}</Text>
-            </Text>
-            {file.added !== undefined && (
-              <Box gap={1} flexShrink={0}>
-                <Text color="success">+{file.added}</Text>
-                <Text color="error">−{file.removed ?? 0}</Text>
-              </Box>
-            )}
-          </Box>
-          {splitHunks(tab.diff, MAX_HUNKS).map(hunk => (
-            <Box flexDirection="column">
-              {hunk.skipped > 0 && (
-                <Box paddingX={1} {...bar}>
-                  <Text dimColor size="footnote" wrap="truncate-end">
-                    {`⋯ ${plural(hunk.skipped, 'unchanged line')}${hunk.title === '' ? '' : `  ${hunk.title}`}`}
-                  </Text>
-                </Box>
-              )}
-              <Code
-                source={hunk.source}
-                path={clean(file.path)}
-                format="diff"
-              />
-            </Box>
-          ))}
-          {tab.note !== undefined && (
-            <Box paddingX={1}>
-              <Text dimColor>{tab.note}</Text>
-            </Box>
-          )}
-        </Box>
-        <Text dimColor size="footnote">
-          {[
-            repoLabel(tab.repoPath, tab.repoName),
-            STATUS_NAME[file.status],
-            file.from === undefined ? undefined : `from ${clean(file.from)}`,
-            `compared with ${tab.baseLabel}`,
-          ]
-            .filter(Boolean)
-            .join(' · ')}
-        </Text>
-      </Box>
-    )
   })
 
   on('ui.render', { component: 'AbovePrompt' }, async ($, e, next) => {
@@ -446,13 +371,21 @@ export const register: Register = on => {
   })
 
   on('ui.render', { component: 'Pane', requestId: PANE }, async ($, e) => {
-    const { Box, Text, Button, Select } = $.ui.resolve(e)
-    const [found, look, isBusy] = await Promise.all([
+    const { Box, Text, Button, Select, Code } = $.ui.resolve(e)
+    const [found, look, shown, isBusy] = await Promise.all([
       read($, scan),
       read($, view),
+      read($, open),
       read($, busy),
     ])
-    const room = Math.max(16, e.props.bodyColumns - 20)
+    const columns = e.props.bodyColumns
+    const isSplit = shown !== null && columns >= MIN_SPLIT
+    // What a row's counts and status leave for its name and folder.
+    const room = Math.max(
+      12,
+      Math.floor(isSplit ? columns * 0.36 : columns) - 16,
+    )
+    const bar = tint(e.surface)
 
     if (!found) {
       return (
@@ -483,7 +416,11 @@ export const register: Register = on => {
     )
 
     const fileRow = (repo: Repo, file: FileChange) => {
-      const { folder, name } = splitPath(shorten(file.path, room))
+      const { folder, name } = splitPath(clean(file.path))
+      const label = shorten(name, room)
+      const left = room - label.length - 2
+      const isShown =
+        shown?.repoPath === repo.path && shown.file.path === file.path
 
       return (
         <Box
@@ -491,18 +428,21 @@ export const register: Register = on => {
           gap={1}
           paddingLeft={2}
           paddingRight={1}
+          {...(isShown ? bar : {})}
         >
           <Button
             key={`file:${repo.name}:${file.path}`}
-            label={folder + name}
+            label={clean(file.path)}
             plain
             onPress={() => openFile($, repo, file)}
           >
             <Text color={STATUS_COLOR[file.status] ?? 'warning'} mono>
               {file.status === '?' ? 'N' : file.status}
             </Text>
-            <Text dimColor>{` ${folder}`}</Text>
-            <Text>{name}</Text>
+            <Text weight={isShown ? 'bold' : 'regular'}>{` ${label}`}</Text>
+            {folder !== '' && left >= 6 && (
+              <Text dimColor>{`  ${shorten(folder.slice(0, -1), left)}`}</Text>
+            )}
           </Button>
           {file.added === undefined ? (
             <Text dimColor>{file.status === '?' ? 'new' : 'binary'}</Text>
@@ -520,12 +460,7 @@ export const register: Register = on => {
 
       return (
         <Box flexDirection="column">
-          <Box
-            justifyContent="space-between"
-            gap={1}
-            paddingX={1}
-            {...tint(e.surface)}
-          >
+          <Box justifyContent="space-between" gap={1} paddingX={1} {...bar}>
             <Button
               key={`repo:${repo.name}`}
               label={clean(repo.name)}
@@ -579,6 +514,120 @@ export const register: Register = on => {
       )
     }
 
+    // The files as listed, for stepping through them.
+    const steps = listed
+      .filter(repo => !look.collapsed.includes(repo.name))
+      .flatMap(repo => repo.files.map(file => ({ repo, file })))
+    const at = steps.findIndex(
+      step =>
+        step.repo.path === shown?.repoPath &&
+        step.file.path === shown.file.path,
+    )
+    const before = at > 0 ? steps[at - 1] : undefined
+    const after = steps[at + 1]
+
+    const fileCard = (now: OpenFile) => {
+      const { file } = now
+      const { folder, name } = splitPath(clean(file.path))
+
+      return (
+        <Box flexDirection="column" gap={1}>
+          <Box justifyContent="space-between" gap={1}>
+            <Box gap={1}>
+              {before && (
+                <Button
+                  key="previous"
+                  hotkey="p"
+                  onPress={() => openFile($, before.repo, before.file)}
+                >
+                  ‹ Previous
+                </Button>
+              )}
+              {after && (
+                <Button
+                  key="next"
+                  hotkey="n"
+                  onPress={() => openFile($, after.repo, after.file)}
+                >
+                  Next ›
+                </Button>
+              )}
+            </Box>
+            <Button key="close" hotkey="x" onPress={() => closeFile($)}>
+              {isSplit ? 'Close file' : 'All files'}
+            </Button>
+          </Box>
+          <Box
+            flexDirection="column"
+            borderStyle="round"
+            borderColor="promptBorder"
+          >
+            <Box justifyContent="space-between" gap={1} paddingX={1} {...bar}>
+              <Text>
+                <Text weight="bold">{name}</Text>
+                {folder !== '' && (
+                  <Text dimColor>{`  ${folder.slice(0, -1)}`}</Text>
+                )}
+              </Text>
+              {file.added !== undefined && counts([file])}
+            </Box>
+            {splitHunks(now.diff, MAX_HUNKS).map(hunk => (
+              <Box flexDirection="column">
+                {hunk.skipped > 0 && (
+                  <Box paddingX={1} {...bar}>
+                    <Text dimColor size="footnote" wrap="truncate-end">
+                      {`⋯ ${plural(hunk.skipped, 'unchanged line')}${hunk.title === '' ? '' : `  ${hunk.title}`}`}
+                    </Text>
+                  </Box>
+                )}
+                <Code
+                  source={hunk.source}
+                  path={clean(file.path)}
+                  format="diff"
+                />
+              </Box>
+            ))}
+            {now.note !== undefined && (
+              <Box paddingX={1}>
+                <Text dimColor>{now.note}</Text>
+              </Box>
+            )}
+          </Box>
+          <Text dimColor size="footnote">
+            {[
+              repoLabel(now.repoPath, now.repoName),
+              STATUS_NAME[file.status],
+              file.from === undefined ? undefined : `from ${clean(file.from)}`,
+              `compared with ${now.baseLabel}`,
+            ]
+              .filter(Boolean)
+              .join(' · ')}
+          </Text>
+          {after && now.diff !== '' && (
+            <Box>
+              <Button
+                key="next-below"
+                onPress={() => openFile($, after.repo, after.file)}
+              >
+                {`Next: ${shorten(splitPath(clean(after.file.path)).name, 30)} ›`}
+              </Button>
+            </Box>
+          )}
+        </Box>
+      )
+    }
+
+    const list = (
+      <Box flexDirection="column" gap={1}>
+        {listed.map(repoBlock)}
+        {unchanged.length > 0 && (
+          <Text dimColor>
+            {`No changes: ${unchanged.map(repo => clean(repo.name)).join(', ')}`}
+          </Text>
+        )}
+      </Box>
+    )
+
     return (
       <Box flexDirection="column" gap={1}>
         <Box justifyContent="space-between" gap={1} flexWrap="wrap">
@@ -610,11 +659,25 @@ export const register: Register = on => {
             {`No git repositories in ${clean(found.root)}. Run /workspace-diff <folder> to look somewhere else.`}
           </Text>
         )}
-        {listed.map(repoBlock)}
-        {unchanged.length > 0 && (
-          <Text dimColor>
-            {`No changes: ${unchanged.map(repo => clean(repo.name)).join(', ')}`}
-          </Text>
+        {shown === null ? (
+          list
+        ) : isSplit ? (
+          <Box gap={1} alignItems="flex-start">
+            <Box
+              flexDirection="column"
+              width="62%"
+              minWidth={0}
+              flexGrow={1}
+              flexShrink={1}
+            >
+              {fileCard(shown)}
+            </Box>
+            <Box flexDirection="column" width="36%" flexShrink={0}>
+              {list}
+            </Box>
+          </Box>
+        ) : (
+          fileCard(shown)
         )}
         {found.isPartial && (
           <Text color="warning">

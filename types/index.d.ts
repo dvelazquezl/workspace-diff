@@ -38,8 +38,8 @@ export type Diff = {
   note?: string
 }
 
-/** One file open in a tab of its own. */
-export type FileTab = Diff & {
+/** The file shown beside the list. */
+export type OpenFile = Diff & {
   repoName: string
   repoPath: string
   baseLabel: string
@@ -60,8 +60,7 @@ declare module 'claude-code' {
     'workspace-diff': {
       scan: Shaped<Scan | null>
       view: Shaped<View>
-      /** By the id of the tab's pane. */
-      tabs: StateFamily<FileTab | null>
+      open: Shaped<OpenFile | null>
       busy: Shaped<boolean>
     }
   }
