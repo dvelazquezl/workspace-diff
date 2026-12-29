@@ -1,7 +1,7 @@
 {
   "name": "workspace-diff",
   "displayName": "Workspace Diff",
-  "version": "0.5.1",
+  "version": "0.5.2",
   "description": "A pane that shows the git changes of every repository in a workspace folder",
   "author": { "name": "dvelazquezl" },
   "license": "MIT",

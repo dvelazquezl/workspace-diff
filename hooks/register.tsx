@@ -578,12 +578,13 @@ export const register: Register = on => {
               {isSplit ? 'Close file' : 'All files'}
             </Button>
           </Box>
-          {/* Outside a terminal each block of code is framed already. */}
+          {/* Outside a terminal each block of code is framed already; the panel
+              carries on to the edge behind one that stays narrower. */}
           <Box
             flexDirection="column"
             {...(e.surface === 'terminal'
               ? { borderStyle: 'round', borderColor: 'promptBorder' }
-              : {})}
+              : { backgroundColor: '#8080800d' })}
           >
             <Box justifyContent="space-between" gap={1} paddingX={1} {...bar}>
               <Text>
@@ -603,11 +604,14 @@ export const register: Register = on => {
                     </Text>
                   </Box>
                 )}
-                <Code
-                  source={hunk.source}
-                  path={clean(file.path)}
-                  format="diff"
-                />
+                {/* Code takes no width, so its Box is what asks for all of it. */}
+                <Box flexDirection="column" width="100%" alignItems="stretch">
+                  <Code
+                    source={hunk.source}
+                    path={clean(file.path)}
+                    format="diff"
+                  />
+                </Box>
               </Box>
             ))}
             {now.note !== undefined && (
