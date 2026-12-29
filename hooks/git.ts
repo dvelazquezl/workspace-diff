@@ -174,7 +174,15 @@ async function readRepo(
       tryGit($, path, ['symbolic-ref', '-q', '--short', 'HEAD']),
     ])
     const [changes, untracked] = await Promise.all([
-      git($, path, [...DIFF, '--raw', '--numstat', '-z', '-M', found.rev, '--']),
+      git($, path, [
+        ...DIFF,
+        '--raw',
+        '--numstat',
+        '-z',
+        '-M',
+        found.rev,
+        '--',
+      ]),
       git($, path, ['ls-files', '--others', '--exclude-standard', '-z']),
     ])
     const tracked = parseChanges(changes)
@@ -210,8 +218,12 @@ export async function scanWorkspace(
   $: EngineInterface,
   root: string,
   base: Base,
+  known: Scan | null = null,
 ): Promise<Scan> {
-  const { names, isPartial } = await findRepos($, root)
+  // Searching the folders is the slow part, so a known list spares it.
+  const { names, isPartial } = known
+    ? { names: known.repos.map(repo => repo.name), isPartial: known.isPartial }
+    : await findRepos($, root)
 
   return {
     root,

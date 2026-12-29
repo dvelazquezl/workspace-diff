@@ -22,6 +22,13 @@ marketplace with `dvelazquezl/workspace-diff`, then Add plugin.
 
 ## Use
 
+In a folder that holds two or more repositories, a bar above the prompt lists
+the ones with changes and how many lines each adds and removes. Press
+**Changes** for the whole list, or a repository to go straight to it. The bar
+does not show in a home folder until you run the command.
+
+The command does the same, and can look elsewhere:
+
 - `/workspace-diff` opens the pane on the folder the session runs in.
 - `/workspace-diff ../other` (or an absolute path, or `~/code`) looks in another folder.
 

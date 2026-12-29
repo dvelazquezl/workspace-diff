@@ -133,5 +133,48 @@ export function shorten(path: string, max: number): string {
   const tail = text.slice(text.length - max + 1).replace(/^[\udc00-\udfff]/, '')
   const slash = tail.indexOf('/')
 
-  return '…' + (slash >= 0 && slash < tail.length - 1 ? tail.slice(slash) : tail)
+  return (
+    '…' + (slash >= 0 && slash < tail.length - 1 ? tail.slice(slash) : tail)
+  )
+}
+
+export type Hunk = {
+  /** The hunk whole, its header first. */
+  source: string
+  /** Unchanged lines between the hunk before, or the file's start, and it. */
+  skipped: number
+  /** The function or section git names in the header, or nothing. */
+  title: string
+}
+
+/** Takes what `takeHunks` answers apart; past `max`, the last holds the rest. */
+export function splitHunks(diff: string, max: number): Hunk[] {
+  const hunks: Hunk[] = []
+  let end = 1
+  for (const source of diff === '' ? [] : diff.split(/\n(?=@@ )/)) {
+    const last = hunks[hunks.length - 1]
+    if (last && hunks.length >= max) {
+      last.source += '\n' + source
+      continue
+    }
+    const head = /^@@ -\d+,\d+ \+(\d+),(\d+) @@(.*)/.exec(source)
+    const count = Number(head?.[2] ?? 0)
+    // A hunk that only removes names the line before it.
+    const start = Number(head?.[1] ?? 0) + (count === 0 ? 1 : 0)
+    hunks.push({
+      source,
+      skipped: Math.max(0, start - end),
+      title: (head?.[3] ?? '').trim(),
+    })
+    end = start + count
+  }
+
+  return hunks
+}
+
+/** A path as its folder, with the slash, and its name. */
+export function splitPath(path: string): { folder: string; name: string } {
+  const at = path.lastIndexOf('/') + 1
+
+  return { folder: path.slice(0, at), name: path.slice(at) }
 }

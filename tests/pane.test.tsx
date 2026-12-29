@@ -2,7 +2,13 @@ import { expect, mock, test } from 'claude-code/testing'
 
 import type { UiPane } from 'claude-code'
 
-import { parseChanges, parseUntracked, shorten, takeHunks } from '../hooks/parse'
+import {
+  parseChanges,
+  parseUntracked,
+  shorten,
+  splitHunks,
+  takeHunks,
+} from '../hooks/parse'
 
 const PANE = {
   plugin: 'workspace-diff',
@@ -26,12 +32,24 @@ const HUNK = '@@ -1,1 +1,2 @@\n one\n+two\n'
 test('changes are read with renames, conflicts and binaries', () => {
   const files = parseChanges(
     [
-      ':100644 100644 a b M', 'a b.ts',
-      ':100644 100644 a b R090', 'old.ts', 'new.ts',
-      ':000000 000000 0 0 U', 'c.ts',
-      ':100644 100644 a 0 M', 'c.ts',
-      ':100644 100644 a b M', 'p.png',
-      '3\t1\ta b.ts', '2\t0\t', 'old.ts', 'new.ts', '4\t0\tc.ts', '-\t-\tp.png', '',
+      ':100644 100644 a b M',
+      'a b.ts',
+      ':100644 100644 a b R090',
+      'old.ts',
+      'new.ts',
+      ':000000 000000 0 0 U',
+      'c.ts',
+      ':100644 100644 a 0 M',
+      'c.ts',
+      ':100644 100644 a b M',
+      'p.png',
+      '3\t1\ta b.ts',
+      '2\t0\t',
+      'old.ts',
+      'new.ts',
+      '4\t0\tc.ts',
+      '-\t-\tp.png',
+      '',
     ].join('\0'),
   )
   expect(files).toEqual([
@@ -54,8 +72,36 @@ test('a cut hunk is recounted, and control characters are dropped', () => {
   expect(shorten('packages/server/src/index.ts', 16)).toBe('…/src/index.ts')
 })
 
+test('hunks are split with the unchanged lines between them', () => {
+  const one = '@@ -4,2 +4,3 @@ setup()\n a\n+b\n c'
+  const two = '@@ -20,1 +20,0 @@\n-x'
+  expect(splitHunks(`${one}\n${two}`, 9)).toEqual([
+    { source: one, skipped: 3, title: 'setup()' },
+    { source: two, skipped: 14, title: '' },
+  ])
+  expect(splitHunks(`${one}\n${two}`, 1)).toHaveLength(1)
+  expect(splitHunks('', 9)).toEqual([])
+})
+
+const BAND = {
+  plugin: 'workspace-diff',
+  component: 'AbovePrompt',
+  requestId: 'band',
+  props: {
+    hasSurvey: false,
+    isCollapsed: false,
+    isWorking: false,
+    maxRows: 10,
+    bodyColumns: 100,
+    scroll: { offset: 0, bodyRows: 10 },
+    view: {},
+  },
+} as const
+
 test('the pane lists two repositories and opens a file in its own tab', async ($, on) => {
-  mock.clock(on)
+  const clock = mock.clock(on)
+  mock.env(on, { HOME: '/home/me' })
+  on('session.surfaces', () => ({ value: ['desktop'] }))
   on('command.register', () => ({ value: { command: 'workspace-diff' } }))
   let panes: UiPane[] = []
   on('ui.open', (_, e) => {
@@ -109,7 +155,23 @@ test('the pane lists two repositories and opens a file in its own tab', async ($
     }
   })
 
-  await $.session.start({ cwd: '/work', surface: 'desktop', isInteractive: true })
+  await $.session.start({
+    cwd: '/work',
+    surface: 'desktop',
+    isInteractive: true,
+  })
+  await clock.settle()
+  for (const surface of ['terminal', 'desktop', 'vscode', 'mobile'] as const) {
+    // Drawn from the scan the start made, with no command run.
+    const band = await $.ui.mount({ ...BAND, surface })
+    expect(await band.find({ key: 'bar:web' })).toBeUndefined()
+    expect((await band.find({ key: 'bar:api' }))?.text).toBe('api +1 −0')
+    await band.press({ key: 'bar:api' })
+    expect(panes.map(one => one.id)).toEqual(['workspace-diff'])
+    await band.press({ key: 'all' })
+    await band.unmount()
+  }
+
   const ran = await $.command.run({
     command: 'workspace-diff',
     args: '',
@@ -120,8 +182,12 @@ test('the pane lists two repositories and opens a file in its own tab', async ($
 
   for (const surface of ['terminal', 'desktop', 'vscode', 'mobile'] as const) {
     const ui = await $.ui.mount({ ...PANE, surface })
-    expect(await ui.find({ type: 'Text', text: /1 file in 1 of 2/ })).toBeDefined()
-    expect(await ui.find({ type: 'Text', text: /No changes: web/ })).toBeDefined()
+    expect(
+      await ui.find({ type: 'Text', text: /1 file in 1 of 2/ }),
+    ).toBeDefined()
+    expect(
+      await ui.find({ type: 'Text', text: /No changes: web/ }),
+    ).toBeDefined()
 
     await ui.press({ key: 'file:api:src/a.ts' })
     expect(await ui.find({ type: 'Code' })).toBeUndefined()
@@ -136,14 +202,19 @@ test('the pane lists two repositories and opens a file in its own tab', async ($
     const tab = await $.ui.mount({ ...PANE, requestId: id, surface })
     expect(await tab.find({ type: 'Code' })).toBeDefined()
     expect(
-      await tab.find({ type: 'Text', text: /api · modified · compared with HEAD/ }),
+      await tab.find({
+        type: 'Text',
+        text: /api · modified · compared with HEAD/,
+      }),
     ).toBeDefined()
 
     // Once the change is gone the open tab says so.
     isClean = true
     await ui.press({ key: 'refresh' })
     expect(await tab.find({ type: 'Code' })).toBeUndefined()
-    expect(await tab.find({ type: 'Text', text: /no changes any more/ })).toBeDefined()
+    expect(
+      await tab.find({ type: 'Text', text: /no changes any more/ }),
+    ).toBeDefined()
     isClean = false
     await ui.press({ key: 'refresh' })
     expect(await tab.find({ type: 'Code' })).toBeDefined()
@@ -155,7 +226,9 @@ test('the pane lists two repositories and opens a file in its own tab', async ($
     expect(await ui.find({ key: 'file:api:src/a.ts' })).toBeUndefined()
     await ui.press({ key: 'repo:api' })
     await ui.select({ key: 'base', value: 'branch' })
-    expect(await ui.find({ type: 'Text', text: /compared with main/ })).toBeDefined()
+    expect(
+      await ui.find({ type: 'Text', text: /compared with main/ }),
+    ).toBeDefined()
     await ui.select({ key: 'base', value: 'head' })
     await ui.unmount()
   }
