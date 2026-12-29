@@ -3,6 +3,8 @@
 A Claude Code pane that shows the git changes of every repository in a
 workspace folder, for folders that hold several git projects side by side.
 
+![The Workspace Diff pane, with a file's diff on the left and the changed files of three repositories on the right](docs/side-pane.png)
+
 ## Install
 
 At the prompt of a terminal session:
@@ -26,6 +28,8 @@ In a folder that holds two or more repositories, a bar above the prompt lists
 the ones with changes and how many lines each adds and removes. Press
 **Changes** for the whole list, or a repository to go straight to it. The bar
 does not show in a home folder until you run the command.
+
+![The bar above the prompt, listing three repositories with their added and removed line counts](docs/bar.png)
 
 The command does the same, and can look elsewhere:
 
